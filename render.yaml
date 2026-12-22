@@ -1,0 +1,91 @@
+databases:
+  - name: nexa-db
+    plan: basic-256mb
+    region: virginia
+
+services:
+  - type: web
+    name: nexa-render
+    runtime: docker
+    plan: standard
+    region: virginia
+    rootDir: render
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    disk: {name: media, mountPath: /data/media, sizeGB: 10}
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: RENDER_API_KEY
+        generateValue: true
+      - key: POLLINATIONS_API_KEY
+        sync: false
+      - key: TTS_VOICE
+        value: "es-MX-JorgeNeural"
+      - key: IMAGE_MODEL
+        value: "flux"
+      - key: MUSICA_URL
+        sync: false
+
+  - type: web
+    name: nexa-n8n
+    runtime: docker
+    plan: standard
+    region: virginia
+    rootDir: n8n
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    disk: {name: n8n-data, mountPath: /home/node/.n8n, sizeGB: 1}
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: N8N_PORT
+        value: "10000"
+      - key: N8N_PROTOCOL
+        value: "https"
+      - key: N8N_PROXY_HOPS
+        value: "1"
+      - key: TZ
+        value: "America/Caracas"
+      - key: GENERIC_TIMEZONE
+        value: "America/Caracas"
+      - key: N8N_BLOCK_ENV_ACCESS_IN_NODE
+        value: "false"
+      - key: DB_TYPE
+        value: "postgresdb"
+      - key: GEMINI_MODEL
+        value: "gemini-3.5-flash-lite"
+      - key: META_API_VERSION
+        value: "v27.0"
+      - key: PIEZAS_POR_SEMANA
+        value: "5"
+      - key: DB_POSTGRESDB_HOST
+        fromDatabase: {name: nexa-db, property: host}
+      - key: DB_POSTGRESDB_PORT
+        fromDatabase: {name: nexa-db, property: port}
+      - key: DB_POSTGRESDB_DATABASE
+        fromDatabase: {name: nexa-db, property: database}
+      - key: DB_POSTGRESDB_USER
+        fromDatabase: {name: nexa-db, property: user}
+      - key: DB_POSTGRESDB_PASSWORD
+        fromDatabase: {name: nexa-db, property: password}
+      - key: N8N_ENCRYPTION_KEY
+        generateValue: true
+      - key: RENDER_HOSTPORT
+        fromService: {type: web, name: nexa-render, property: hostport}
+      - key: RENDER_API_KEY
+        fromService: {type: web, name: nexa-render, envVarKey: RENDER_API_KEY}
+      - key: WEBHOOK_URL
+        sync: false
+      - key: NEXA_BRIEF
+        sync: false
+      - key: TELEGRAM_ADMIN_CHAT_ID
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: META_ACCESS_TOKEN
+        sync: false
+      - key: META_IG_USER_ID
+        sync: false

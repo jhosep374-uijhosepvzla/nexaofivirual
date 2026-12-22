@@ -1,0 +1,133 @@
+{
+ "name": "Nexa 04 - Creador",
+ "nodes": [
+  {
+   "id": "f683f434-53b6-492a-bbfb-2e79fd32aafa",
+   "name": "Entrada",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "parameters": {
+    "inputSource": "passthrough"
+   },
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "82756558-dd5d-4171-8975-86627a179fd3",
+   "name": "Leer pieza",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT * FROM contenidos WHERE id=$1::uuid;",
+    "options": {
+     "queryReplacement": "={{ [$json.id] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "id": "6f531509-cc15-4337-95f4-3f7e1dcedcd2",
+   "name": "Generar activos",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "method": "POST",
+    "url": "=http://{{ $env.RENDER_HOSTPORT }}/assets",
+    "options": {
+     "timeout": 900000
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-API-Key",
+       "value": "={{ $env.RENDER_API_KEY }}"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({id:$json.id, escenas:$json.prompt_visual}) }}"
+   },
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "id": "5e62acb9-b365-4567-9c1c-f5e05134d56f",
+   "name": "Guardar activos",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE contenidos SET url_audio=$2, urls_imagenes=$3::jsonb, estado='activos_listos', actualizado=now() WHERE id=$1::uuid RETURNING id;",
+    "options": {
+     "queryReplacement": "={{ [$json.id,$json.url_audio,JSON.stringify($json.urls_imagenes)] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    720,
+    80
+   ]
+  }
+ ],
+ "connections": {
+  "Entrada": {
+   "main": [
+    [
+     {
+      "node": "Leer pieza",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Leer pieza": {
+   "main": [
+    [
+     {
+      "node": "Generar activos",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Generar activos": {
+   "main": [
+    [
+     {
+      "node": "Guardar activos",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas",
+  "errorWorkflow": "__ERR__"
+ }
+}

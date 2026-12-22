@@ -1,0 +1,263 @@
+{
+ "name": "Nexa 03 - Guionista",
+ "nodes": [
+  {
+   "id": "5c0c6690-2377-4a48-ba2f-883fa443d644",
+   "name": "Entrada",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "parameters": {
+    "inputSource": "passthrough"
+   },
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "03479930-9612-40a7-a612-64671fa964f7",
+   "name": "Leer pieza",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT * FROM contenidos WHERE id=$1::uuid;",
+    "options": {
+     "queryReplacement": "={{ [$json.id] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "id": "ae20c8eb-b59b-4484-a2c3-0b5d24ab8875",
+   "name": "Hay referencia",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "d4e39041-0365-4271-80f4-8ddc14565872",
+       "leftValue": "={{ !!$json.referencia_url }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    },
+    "options": {}
+   },
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "id": "b4b6fb62-24d9-40f0-bc02-9b80953d2ea7",
+   "name": "Transcribir (Groq)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "method": "POST",
+    "url": "https://api.groq.com/openai/v1/audio/transcriptions",
+    "options": {
+     "timeout": 300000
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Authorization",
+       "value": "=Bearer {{ $env.GROQ_API_KEY }}"
+      }
+     ]
+    },
+    "sendBody": true,
+    "contentType": "multipart-form-data",
+    "bodyParameters": {
+     "parameters": [
+      {
+       "name": "model",
+       "value": "whisper-large-v3"
+      },
+      {
+       "name": "url",
+       "value": "={{ $json.referencia_url }}"
+      }
+     ]
+    }
+   },
+   "position": [
+    720,
+    80
+   ]
+  },
+  {
+   "id": "9f2a59d1-0954-48af-be89-bb78b41f7475",
+   "name": "Escribir guion",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "method": "POST",
+    "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $env.GEMINI_MODEL }}:generateContent",
+    "options": {
+     "timeout": 120000
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "x-goog-api-key",
+       "value": "={{ $env.GEMINI_API_KEY }}"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({systemInstruction:{parts:[{text:\"Eres guionista de video vertical en español neutro. Responde SOLO JSON: {\\\"escenas\\\":[{\\\"texto\\\":string,\\\"prompt_imagen\\\":string,\\\"duracion_seg\\\":number}],\\\"copy_meta\\\":string,\\\"hashtags\\\":[string]}. Entre 4 y 6 escenas de 5 a 8 segundos (máximo 20 palabras cada una). La escena 1 es un gancho que interrumpe en menos de 3 segundos; la última cierra con el CTA. prompt_imagen en inglés, vertical, sin texto ni logos. Máximo 8 hashtags. No inventes datos.\"}]},contents:[{role:'user',parts:[{text:(()=>{const p=$('Leer pieza').first().json; return JSON.stringify({titulo:p.titulo,objetivo:p.objetivo,pilar:p.pilar,angulo:p.angulo,cta:p.cta,transcripcion_referencia:$json.text||null})})()}]}],generationConfig:{responseMimeType:'application/json'} }) }}"
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 5000,
+   "position": [
+    960,
+    0
+   ]
+  },
+  {
+   "id": "30d0fa15-18f6-49de-b43e-5a78e4b3bfbc",
+   "name": "Validar guion",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "jsCode": "const r=$input.first().json;\nconst t=(r.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').replace(/```json|```/g,'').trim();\nlet d; try{d=JSON.parse(t)}catch(e){throw new Error('Gemini no devolvió JSON válido: '+t.slice(0,200))}\nconst e=(d.escenas||[]).filter(x=>x.texto&&x.prompt_imagen).map(x=>({...x,texto:String(x.texto).replace(/\\s+/g,' ').trim()}));\nif(e.length<4||e.length>6) throw new Error('Se esperaban 4-6 escenas y llegaron '+e.length);\nif(e.some(x=>x.texto.split(' ').length>30)) throw new Error('Escena demasiado larga');\nlet copy=String(d.copy_meta||'');\nreturn [{json:{id:$('Leer pieza').first().json.id,guion:e.map(x=>x.texto).join(' '),escenas:e,copy,hashtags:(d.hashtags||[]).slice(0,8)}}];"
+   },
+   "position": [
+    1200,
+    80
+   ]
+  },
+  {
+   "id": "92896f48-cb10-4eb5-abc7-4d08d847db70",
+   "name": "Guardar guion",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE contenidos SET guion=$2, prompt_visual=$3::jsonb, copy_meta=$4, hashtags=$5::jsonb, estado='guion_listo', actualizado=now() WHERE id=$1::uuid RETURNING id;",
+    "options": {
+     "queryReplacement": "={{ [$json.id,$json.guion,JSON.stringify($json.escenas),$json.copy,JSON.stringify($json.hashtags)] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    1440,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Entrada": {
+   "main": [
+    [
+     {
+      "node": "Leer pieza",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Leer pieza": {
+   "main": [
+    [
+     {
+      "node": "Hay referencia",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Hay referencia": {
+   "main": [
+    [
+     {
+      "node": "Transcribir (Groq)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Escribir guion",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Transcribir (Groq)": {
+   "main": [
+    [
+     {
+      "node": "Escribir guion",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Escribir guion": {
+   "main": [
+    [
+     {
+      "node": "Validar guion",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Validar guion": {
+   "main": [
+    [
+     {
+      "node": "Guardar guion",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas",
+  "errorWorkflow": "__ERR__"
+ }
+}

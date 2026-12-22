@@ -1,0 +1,55 @@
+{
+ "name": "Nexa 00 - Crear base de datos",
+ "nodes": [
+  {
+   "id": "76cb162a-daa2-40eb-a517-b7aeec568bad",
+   "name": "Ejecutar una vez",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "parameters": {},
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "e7f1d265-bcc0-4489-b842-0a80516d417e",
+   "name": "Crear tabla",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "CREATE TABLE IF NOT EXISTS contenidos (\n id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n creado timestamptz NOT NULL DEFAULT now(),\n actualizado timestamptz NOT NULL DEFAULT now(),\n fecha_programada timestamptz,\n objetivo text, pilar text, titulo text, angulo text, cta text, formato text, referencia_url text,\n guion text, prompt_visual jsonb, copy_meta text, hashtags jsonb,\n url_audio text, urls_imagenes jsonb, url_video_final text, duracion_seg numeric,\n estado text NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente','en_proceso','guion_listo','activos_listos','editado','aprobado','publicado','rechazado','error')),\n etapa text, error_msg text, id_publicacion_meta text, metricas_json jsonb\n);\nCREATE INDEX IF NOT EXISTS contenidos_estado ON contenidos(estado, fecha_programada);",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    240,
+    80
+   ]
+  }
+ ],
+ "connections": {
+  "Ejecutar una vez": {
+   "main": [
+    [
+     {
+      "node": "Crear tabla",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas",
+  "errorWorkflow": "__ERR__"
+ }
+}

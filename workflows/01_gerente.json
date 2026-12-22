@@ -1,0 +1,224 @@
+{
+ "name": "Nexa 01 - Gerente",
+ "nodes": [
+  {
+   "id": "1ce856e6-6541-418d-ad13-85c9bd54e79e",
+   "name": "Lunes 08:00",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 8 * * 1"
+      }
+     ]
+    }
+   },
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "0ab8f59b-4a21-44a3-98f8-deab39539920",
+   "name": "Leer semana anterior",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT COALESCE(json_agg(t),'[]') AS historial FROM (SELECT titulo,pilar,angulo,estado,metricas_json FROM contenidos WHERE creado > now() - interval '14 days' ORDER BY creado DESC LIMIT 40) t;",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "id": "27f0c09f-2d5f-41e3-ba30-49ba17882b75",
+   "name": "Estrategia (Gemini)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "method": "POST",
+    "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $env.GEMINI_MODEL }}:generateContent",
+    "options": {
+     "timeout": 120000
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "x-goog-api-key",
+       "value": "={{ $env.GEMINI_API_KEY }}"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({systemInstruction:{parts:[{text:\"Eres el director estratégico de contenido de Nexa. Responde SOLO JSON: {\\\"objetivo_semana\\\":string,\\\"pilares\\\":[string],\\\"piezas_planificadas\\\":[{\\\"titulo\\\":string,\\\"angulo\\\":string,\\\"cta\\\":string,\\\"formato\\\":\\\"reel\\\",\\\"pilar\\\":string}]}. No inventes cifras ni promesas.\"}]},contents:[{role:'user',parts:[{text:'Negocio: '+$env.NEXA_BRIEF+'\\nGenera '+($env.PIEZAS_POR_SEMANA||'5')+' piezas. Historial y métricas: '+JSON.stringify($json.historial)}]}],generationConfig:{responseMimeType:'application/json'} }) }}"
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 5000,
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "id": "aa2f9413-ac1a-437e-949f-abf2739e7530",
+   "name": "Validar plan",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "jsCode": "const r=$input.first().json;\nconst t=(r.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').replace(/```json|```/g,'').trim();\nlet d; try{d=JSON.parse(t)}catch(e){throw new Error('Gemini no devolvió JSON válido: '+t.slice(0,200))}\nconst p=d.piezas_planificadas;\nif(!Array.isArray(p)||!p.length) throw new Error('Plan sin piezas');\nreturn p.slice(0,14).map((x,i)=>({json:{objetivo:d.objetivo_semana,dia:i%7,pilar:x.pilar||d.pilares?.[0]||'educativo',titulo:x.titulo,angulo:x.angulo,cta:x.cta,formato:x.formato||'reel'}}));"
+   },
+   "position": [
+    720,
+    80
+   ]
+  },
+  {
+   "id": "bd0d628d-e74c-437c-a497-6af9dff1b069",
+   "name": "Insertar piezas",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "INSERT INTO contenidos(objetivo,pilar,titulo,angulo,cta,formato,fecha_programada) VALUES($1,$2,$3,$4,$5,$6, ((date_trunc('day', now() AT TIME ZONE 'America/Caracas') + make_interval(days => $7::int, hours => 18)) AT TIME ZONE 'America/Caracas')) RETURNING titulo;",
+    "options": {
+     "queryReplacement": "={{ [$json.objetivo,$json.pilar,$json.titulo,$json.angulo,$json.cta,$json.formato,$json.dia] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    960,
+    0
+   ]
+  },
+  {
+   "id": "6098c814-96db-4561-a564-019b80b0a43e",
+   "name": "Resumen",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "jsCode": "const esc=s=>String(s).replace(/[<>&]/g,' ');\nreturn [{json:{texto:'📋 Plan semanal\\n'+$input.all().map((i,k)=>(k+1)+'. '+esc(i.json.titulo)).join('\\n')}}];"
+   },
+   "position": [
+    1200,
+    80
+   ]
+  },
+  {
+   "id": "2f97d69f-122e-4b02-83c5-37f9d5913af5",
+   "name": "Enviar plan",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "parameters": {
+    "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+    "text": "={{ $json.texto }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "credentials": {
+    "telegramApi": {
+     "id": "__TG__",
+     "name": "Nexa Telegram"
+    }
+   },
+   "position": [
+    1440,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Lunes 08:00": {
+   "main": [
+    [
+     {
+      "node": "Leer semana anterior",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Leer semana anterior": {
+   "main": [
+    [
+     {
+      "node": "Estrategia (Gemini)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Estrategia (Gemini)": {
+   "main": [
+    [
+     {
+      "node": "Validar plan",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Validar plan": {
+   "main": [
+    [
+     {
+      "node": "Insertar piezas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Insertar piezas": {
+   "main": [
+    [
+     {
+      "node": "Resumen",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Resumen": {
+   "main": [
+    [
+     {
+      "node": "Enviar plan",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas",
+  "errorWorkflow": "__ERR__"
+ }
+}

@@ -1,0 +1,203 @@
+{
+ "name": "Nexa 05 - Editor",
+ "nodes": [
+  {
+   "id": "a685b6d1-b71b-4de8-9401-8bd15f7dffeb",
+   "name": "Entrada",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "parameters": {
+    "inputSource": "passthrough"
+   },
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "70128c59-5ecc-4717-ba1b-0c2571cbe383",
+   "name": "Leer pieza",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT * FROM contenidos WHERE id=$1::uuid;",
+    "options": {
+     "queryReplacement": "={{ [$json.id] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "id": "e30886fd-15e9-4b4c-a1b3-9f255b37e632",
+   "name": "Renderizar 9x16",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "method": "POST",
+    "url": "=http://{{ $env.RENDER_HOSTPORT }}/render",
+    "options": {
+     "timeout": 1800000
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-API-Key",
+       "value": "={{ $env.RENDER_API_KEY }}"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({id:$json.id}) }}"
+   },
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "id": "643e37ae-3a5c-40fd-b9d5-80297e60ec41",
+   "name": "Guardar video",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE contenidos SET url_video_final=$2, duracion_seg=$3::numeric, estado='editado', actualizado=now() WHERE id=$1::uuid RETURNING id, titulo, url_video_final;",
+    "options": {
+     "queryReplacement": "={{ [$json.id,$json.url_video_final,$json.duracion_seg] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    720,
+    80
+   ]
+  },
+  {
+   "id": "bdda37f9-da47-4fab-8803-711975799d11",
+   "name": "Vista previa",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "parameters": {
+    "operation": "sendVideo",
+    "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+    "file": "={{ $json.url_video_final }}",
+    "replyMarkup": "inlineKeyboard",
+    "inlineKeyboard": {
+     "rows": [
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "✅ Aprobar y publicar",
+          "additionalFields": {
+           "callback_data": "=aprobar_{{ $json.id }}"
+          }
+         },
+         {
+          "text": "🔁 Regenerar",
+          "additionalFields": {
+           "callback_data": "=regenerar_{{ $json.id }}"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "row": {
+        "buttons": [
+         {
+          "text": "❌ Rechazar",
+          "additionalFields": {
+           "callback_data": "=rechazar_{{ $json.id }}"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "additionalFields": {
+     "caption": "={{ $json.titulo }}"
+    }
+   },
+   "credentials": {
+    "telegramApi": {
+     "id": "__TG__",
+     "name": "Nexa Telegram"
+    }
+   },
+   "position": [
+    960,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Entrada": {
+   "main": [
+    [
+     {
+      "node": "Leer pieza",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Leer pieza": {
+   "main": [
+    [
+     {
+      "node": "Renderizar 9x16",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Renderizar 9x16": {
+   "main": [
+    [
+     {
+      "node": "Guardar video",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Guardar video": {
+   "main": [
+    [
+     {
+      "node": "Vista previa",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas",
+  "errorWorkflow": "__ERR__"
+ }
+}

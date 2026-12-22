@@ -1,0 +1,169 @@
+{
+ "name": "Nexa 08 - Métricas",
+ "nodes": [
+  {
+   "id": "8b42c3cc-46b5-4027-849d-0d3f0dec4be6",
+   "name": "Diario 07:00",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 7 * * *"
+      }
+     ]
+    }
+   },
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "69aa0ae9-5f26-4833-a17a-6e8b9325f5a0",
+   "name": "Publicadas 30 dias",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT id, id_publicacion_meta, duracion_seg FROM contenidos WHERE estado='publicado' AND actualizado > now() - interval '30 days';",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "id": "a7546755-b7bd-44d4-9d41-93e9dd74a413",
+   "name": "Insights Meta",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "method": "GET",
+    "url": "=https://graph.facebook.com/{{ $env.META_API_VERSION }}/{{ $json.id_publicacion_meta }}/insights",
+    "options": {
+     "timeout": 120000
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Authorization",
+       "value": "=Bearer {{ $env.META_ACCESS_TOKEN }}"
+      }
+     ]
+    },
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "metric",
+       "value": "reach,views,likes,comments,shares,saved,ig_reels_avg_watch_time"
+      }
+     ]
+    }
+   },
+   "onError": "continueRegularOutput",
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "id": "0d553952-bf46-42e5-b3b4-df14877cd482",
+   "name": "Normalizar KPIs",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "jsCode": "const base=$('Publicadas 30 dias').all();\nreturn $input.all().flatMap((it,i)=>{\n if(!it.json.data) return [];\n const k={}; for(const m of it.json.data) k[m.name]=m.values?.[0]?.value ?? m.total_value?.value ?? 0;\n const p=base[i].json;\n k.tasa_interaccion=k.reach?+(((k.likes||0)+(k.comments||0)+(k.shares||0)+(k.saved||0))/k.reach).toFixed(4):0;\n k.retencion=p.duracion_seg?+((k.ig_reels_avg_watch_time||0)/1000/p.duracion_seg).toFixed(3):null;\n return [{json:{id:p.id,kpis:k}}];\n});"
+   },
+   "position": [
+    720,
+    80
+   ]
+  },
+  {
+   "id": "16177caa-c9df-4447-b94a-bf0bba0ee675",
+   "name": "Guardar metricas",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE contenidos SET metricas_json=$2::jsonb WHERE id=$1::uuid;",
+    "options": {
+     "queryReplacement": "={{ [$json.id,JSON.stringify($json.kpis)] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    960,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Diario 07:00": {
+   "main": [
+    [
+     {
+      "node": "Publicadas 30 dias",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Publicadas 30 dias": {
+   "main": [
+    [
+     {
+      "node": "Insights Meta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Insights Meta": {
+   "main": [
+    [
+     {
+      "node": "Normalizar KPIs",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Normalizar KPIs": {
+   "main": [
+    [
+     {
+      "node": "Guardar metricas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas",
+  "errorWorkflow": "__ERR__"
+ }
+}

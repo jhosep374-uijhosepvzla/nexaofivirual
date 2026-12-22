@@ -1,0 +1,57 @@
+{
+ "name": "Nexa 90 - Alertas de error",
+ "nodes": [
+  {
+   "id": "22910d66-a34d-40ae-87ac-6184dc714ce0",
+   "name": "Error",
+   "type": "n8n-nodes-base.errorTrigger",
+   "typeVersion": 1,
+   "parameters": {},
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "def00c2f-a7b2-4ae9-a388-a5014ce780f1",
+   "name": "Avisar error",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "parameters": {
+    "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+    "text": "=⚠️ Falló: {{ $json.workflow.name }}\nNodo: {{ $json.execution?.lastNodeExecuted }}\n{{ String($json.execution?.error?.message || $json.trigger?.error?.message).slice(0,500).replace(/[<>&]/g,' ') }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "credentials": {
+    "telegramApi": {
+     "id": "__TG__",
+     "name": "Nexa Telegram"
+    }
+   },
+   "position": [
+    240,
+    80
+   ]
+  }
+ ],
+ "connections": {
+  "Error": {
+   "main": [
+    [
+     {
+      "node": "Avisar error",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas"
+ }
+}

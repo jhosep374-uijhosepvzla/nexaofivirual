@@ -1,0 +1,164 @@
+{
+ "name": "Nexa 06 - Operativo (Aprobación)",
+ "nodes": [
+  {
+   "id": "f27e7db9-f75c-46da-86e4-15d44a82520f",
+   "name": "Boton Telegram",
+   "type": "n8n-nodes-base.telegramTrigger",
+   "typeVersion": 1.1,
+   "parameters": {
+    "updates": [
+     "callback_query"
+    ],
+    "additionalFields": {}
+   },
+   "credentials": {
+    "telegramApi": {
+     "id": "__TG__",
+     "name": "Nexa Telegram"
+    }
+   },
+   "webhookId": "1650ad6a-6d8a-451e-bfb9-d77ecabd82d9",
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "40006c5b-febb-4454-8d00-3047379733cc",
+   "name": "Validar clic",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "jsCode": "const q=$input.first().json.callback_query;\n// Solo el administrador puede aprobar\nif(String(q.message.chat.id)!==String($env.TELEGRAM_ADMIN_CHAT_ID)) return [];\nconst m=/^(aprobar|regenerar|rechazar)_([0-9a-f-]{36})$/.exec(q.data||'');\nif(!m) return [];\nreturn [{json:{queryId:q.id,accion:m[1],id:m[2],estado:{aprobar:'aprobado',regenerar:'pendiente',rechazar:'rechazado'}[m[1]]}}];"
+   },
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "id": "514a24b4-9a1a-47c0-a32b-f86a021688e0",
+   "name": "Cambiar estado",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE contenidos SET estado=$2, actualizado=now() WHERE id=$1::uuid AND estado='editado' RETURNING id;",
+    "options": {
+     "queryReplacement": "={{ [$json.id,$json.estado] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "alwaysOutputData": true,
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "id": "93dbb9bc-0718-48b9-ab31-3f01cb394f89",
+   "name": "Responder boton",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "parameters": {
+    "resource": "callback",
+    "operation": "answerQuery",
+    "queryId": "={{ $('Validar clic').first().json.queryId }}",
+    "additionalFields": {
+     "text": "={{ $json.id ? 'Registrado: ' + $('Validar clic').first().json.estado : 'Esa pieza ya fue procesada' }}"
+    }
+   },
+   "credentials": {
+    "telegramApi": {
+     "id": "__TG__",
+     "name": "Nexa Telegram"
+    }
+   },
+   "position": [
+    720,
+    80
+   ]
+  },
+  {
+   "id": "7b50db08-3168-46c4-a274-112c41bfa803",
+   "name": "Confirmar",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "parameters": {
+    "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+    "text": "={{ 'Pieza ' + $('Validar clic').first().json.id + ': ' + ($('Cambiar estado').first().json.id ? $('Validar clic').first().json.estado : 'sin cambios') }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "credentials": {
+    "telegramApi": {
+     "id": "__TG__",
+     "name": "Nexa Telegram"
+    }
+   },
+   "position": [
+    960,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Boton Telegram": {
+   "main": [
+    [
+     {
+      "node": "Validar clic",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Validar clic": {
+   "main": [
+    [
+     {
+      "node": "Cambiar estado",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Cambiar estado": {
+   "main": [
+    [
+     {
+      "node": "Responder boton",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Responder boton": {
+   "main": [
+    [
+     {
+      "node": "Confirmar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas",
+  "errorWorkflow": "__ERR__"
+ }
+}

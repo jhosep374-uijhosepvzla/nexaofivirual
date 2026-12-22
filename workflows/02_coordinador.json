@@ -1,0 +1,488 @@
+{
+ "name": "Nexa 02 - Coordinador",
+ "nodes": [
+  {
+   "id": "d68507eb-b3ef-4c6e-b476-8efb8cc034dc",
+   "name": "Cada 10 min",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "*/10 * * * *"
+      }
+     ]
+    }
+   },
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": "f2b96b86-37b1-471a-b91e-1144d537f13c",
+   "name": "Liberar atascadas",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE contenidos SET estado='error', error_msg='Atascada más de 1 hora en '||etapa, actualizado=now() WHERE estado='en_proceso' AND actualizado < now() - interval '1 hour';",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "alwaysOutputData": true,
+   "position": [
+    240,
+    80
+   ]
+  },
+  {
+   "id": "4fb34adc-de2b-473f-94ce-e50c0f55b79a",
+   "name": "Tomar una tarea",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE contenidos SET etapa=estado, estado='en_proceso', actualizado=now(), error_msg=NULL\nWHERE id = (SELECT id FROM contenidos\n WHERE estado IN ('pendiente','guion_listo','activos_listos')\n    OR (estado='aprobado' AND (fecha_programada IS NULL OR fecha_programada<=now()))\n ORDER BY (estado='aprobado') DESC, fecha_programada NULLS LAST LIMIT 1 FOR UPDATE SKIP LOCKED)\nRETURNING id, etapa;",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    480,
+    0
+   ]
+  },
+  {
+   "id": "679445e1-0945-4ffe-b35c-a9a9209f4539",
+   "name": "Hay tarea",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "852fa658-7cca-42d6-bf1a-9fb892319379",
+       "leftValue": "={{ !!$json.id }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    },
+    "options": {}
+   },
+   "position": [
+    720,
+    80
+   ]
+  },
+  {
+   "id": "3ed93d1b-60a3-4654-9775-c53c36e4d1f4",
+   "name": "Segun etapa",
+   "type": "n8n-nodes-base.switch",
+   "typeVersion": 3.2,
+   "parameters": {
+    "rules": {
+     "values": [
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "combinator": "and",
+        "conditions": [
+         {
+          "id": "9c4952fd-490b-42d6-be1b-0d4ee69df29f",
+          "leftValue": "={{ $json.etapa }}",
+          "rightValue": "pendiente",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ]
+       },
+       "renameOutput": true,
+       "outputKey": "Guionista"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "combinator": "and",
+        "conditions": [
+         {
+          "id": "88911a52-9ad2-46c1-a4e5-d70665d0ca50",
+          "leftValue": "={{ $json.etapa }}",
+          "rightValue": "guion_listo",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ]
+       },
+       "renameOutput": true,
+       "outputKey": "Creador"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "combinator": "and",
+        "conditions": [
+         {
+          "id": "88358e8e-7b67-40f0-9e0a-639078429ace",
+          "leftValue": "={{ $json.etapa }}",
+          "rightValue": "activos_listos",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ]
+       },
+       "renameOutput": true,
+       "outputKey": "Editor"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "combinator": "and",
+        "conditions": [
+         {
+          "id": "6e1f7132-544a-40b4-824b-c59b8eaec032",
+          "leftValue": "={{ $json.etapa }}",
+          "rightValue": "aprobado",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ]
+       },
+       "renameOutput": true,
+       "outputKey": "Publicador"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "position": [
+    960,
+    0
+   ]
+  },
+  {
+   "id": "f749d2cf-ae92-4524-b3ee-881a2bcb15ca",
+   "name": "Llamar Guionista",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "parameters": {
+    "workflowId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "__WF03__"
+    },
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "onError": "continueErrorOutput",
+   "position": [
+    1200,
+    80
+   ]
+  },
+  {
+   "id": "c799eda4-f3ad-45ed-b66b-473a2d1baeba",
+   "name": "Llamar Creador",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "parameters": {
+    "workflowId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "__WF04__"
+    },
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "onError": "continueErrorOutput",
+   "position": [
+    1440,
+    0
+   ]
+  },
+  {
+   "id": "46fba88a-68b3-4e68-a0a2-b85ba6fca0e7",
+   "name": "Llamar Editor",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "parameters": {
+    "workflowId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "__WF05__"
+    },
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "onError": "continueErrorOutput",
+   "position": [
+    1680,
+    80
+   ]
+  },
+  {
+   "id": "f3aeb03a-cfa8-4864-915a-912a7343b519",
+   "name": "Llamar Publicador",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "parameters": {
+    "workflowId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "__WF07__"
+    },
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "onError": "continueErrorOutput",
+   "position": [
+    1920,
+    0
+   ]
+  },
+  {
+   "id": "26b6124e-071b-4900-96a7-c2ab56b250d0",
+   "name": "Marcar error",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE contenidos SET estado='error', error_msg=$2, actualizado=now() WHERE id=$1::uuid RETURNING id, etapa, error_msg;",
+    "options": {
+     "queryReplacement": "={{ [$('Tomar una tarea').first().json.id, String($json.error?.message || $json.error || 'error desconocido').slice(0,500)] }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "__PG__",
+     "name": "Nexa Postgres"
+    }
+   },
+   "position": [
+    2160,
+    80
+   ]
+  },
+  {
+   "id": "a6afce2e-e406-4247-80dd-a25649968a5c",
+   "name": "Avisar fallo",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "parameters": {
+    "chatId": "={{ $env.TELEGRAM_ADMIN_CHAT_ID }}",
+    "text": "=⚠️ Pieza {{ $json.id }} falló en etapa {{ $json.etapa }}\n{{ String($json.error_msg).replace(/[<>&]/g,' ') }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "credentials": {
+    "telegramApi": {
+     "id": "__TG__",
+     "name": "Nexa Telegram"
+    }
+   },
+   "position": [
+    2400,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Cada 10 min": {
+   "main": [
+    [
+     {
+      "node": "Liberar atascadas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Liberar atascadas": {
+   "main": [
+    [
+     {
+      "node": "Tomar una tarea",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Tomar una tarea": {
+   "main": [
+    [
+     {
+      "node": "Hay tarea",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Hay tarea": {
+   "main": [
+    [
+     {
+      "node": "Segun etapa",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Segun etapa": {
+   "main": [
+    [
+     {
+      "node": "Llamar Guionista",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Llamar Creador",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Llamar Editor",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Llamar Publicador",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Llamar Guionista": {
+   "main": [
+    [],
+    [
+     {
+      "node": "Marcar error",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Llamar Creador": {
+   "main": [
+    [],
+    [
+     {
+      "node": "Marcar error",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Llamar Editor": {
+   "main": [
+    [],
+    [
+     {
+      "node": "Marcar error",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Llamar Publicador": {
+   "main": [
+    [],
+    [
+     {
+      "node": "Marcar error",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Marcar error": {
+   "main": [
+    [
+     {
+      "node": "Avisar fallo",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Caracas",
+  "errorWorkflow": "__ERR__"
+ }
+}
