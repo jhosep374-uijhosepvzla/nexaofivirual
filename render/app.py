@@ -1,17 +1,19 @@
 """Nexa Render: voz (edge-tts), imágenes (Pollinations) y montaje 9:16 (FFmpeg)."""
-import asyncio, json, os, re, subprocess, threading, urllib.parse, uuid
+import asyncio, hashlib, json, os, random, re, subprocess, threading, urllib.parse, uuid
 from pathlib import Path
 import edge_tts, requests
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import motion
+import panel
 
 MEDIA = Path(os.getenv("MEDIA_DIR", "/data/media")); MEDIA.mkdir(parents=True, exist_ok=True)
 BASE = os.getenv("RENDER_EXTERNAL_URL", "http://localhost:10000").rstrip("/")
 VOZ = os.getenv("TTS_VOICE", "es-MX-JorgeNeural")
 LOCK = threading.Lock()  # un trabajo a la vez para no agotar la memoria
 app = FastAPI()
+app.include_router(panel.router)
 app.mount("/media", StaticFiles(directory=MEDIA), name="media")
 
 def auth(x_api_key: str = Header("")):
@@ -146,10 +148,22 @@ def cierre(d, enc, lg):
     return dur
 
 def musica():
-    url, f = os.getenv("MUSICA_URL"), MEDIA / "musica.mp3"
-    if url and not f.exists():
-        r = requests.get(url, timeout=120); r.raise_for_status(); f.write_bytes(r.content)
-    return f if f.exists() else None
+    """MUSICA_URL admite varios enlaces separados por coma; elige uno al azar."""
+    urls = [u.strip() for u in os.getenv("MUSICA_URL", "").split(",") if u.strip()]
+    if not urls:
+        return None
+    url = random.choice(urls)
+    f = MEDIA / f"musica_{hashlib.md5(url.encode()).hexdigest()[:10]}.mp3"
+    if not f.exists():
+        try:
+            r = requests.get(url, timeout=120); r.raise_for_status()
+            if "html" in r.headers.get("content-type", ""):
+                raise ValueError("el enlace no es público")
+            f.write_bytes(r.content)
+        except Exception as e:  # el video se genera igual, sin música
+            print("Música no disponible:", e)
+            return None
+    return f
 
 @app.post("/render", dependencies=[Depends(auth)])
 def render(job: Job):
