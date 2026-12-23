@@ -1,5 +1,5 @@
 """Escenas de motion graphics (Pillow -> FFmpeg). Plantillas: titulo, chat, pasos, interruptor, tarjetas, foto."""
-import math, os, random, struct, subprocess, wave
+import math, os, random, re, struct, subprocess, wave
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -90,8 +90,8 @@ def subtitulo(lienzo, frase, t, dur, claro):
     for x in g:
         largo = dur * len(" ".join(x)) / total
         if t < ini + largo or x is g[-1]:
-            clave = max(x, key=len)
-            resto = " ".join(w for w in x if w is not clave)
+            clave = x[-1]  # se respeta el orden de la frase
+            resto = " ".join(x[:-1])
             p = (t - ini) / 0.22
             if resto:
                 poner(lienzo, texto(resto, fuente(52, "Medium"), (70, 90, 80) if claro else (220, 230, 224)), W / 2, 1480, p, False)
@@ -117,6 +117,7 @@ def plantilla(lienzo, e, t, dur, items, foto):
             poner(lienzo, chip(str(n), (232, 60, 50), BLANCO, 54), 820, 470, 1)
     elif tipo == "pasos":
         for i, m in enumerate(items):
+            m = re.sub(r"^\s*\d+[.)]\s*", "", m)
             hecho = t > 0.35 + (i + 1) * paso
             poner(lienzo, chip(m, ACC if hecho else BLANCO, num=i + 1), W / 2, 560 + i * 190, ap(i))
     elif tipo == "interruptor":

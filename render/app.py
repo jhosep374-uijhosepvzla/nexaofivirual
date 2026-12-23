@@ -1,5 +1,5 @@
 """Nexa Render: voz (edge-tts), imágenes (Pollinations) y montaje 9:16 (FFmpeg)."""
-import asyncio, hashlib, json, os, random, re, subprocess, threading, urllib.parse, uuid
+import asyncio, base64, hashlib, json, os, random, re, subprocess, threading, urllib.parse, uuid
 from pathlib import Path
 import edge_tts, requests
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -45,6 +45,37 @@ def imagen(prompt, destino):
             destino.write_bytes(r.content); return
     raise HTTPException(502, f"Pollinations respondió {r.status_code}: {r.text[:200]}")
 
+ESTILO = os.getenv("TTS_STYLE", "alegre y entusiasta, cercano y espontáneo, como contándole algo a un amigo, "
+                   "con sonrisa en la voz y ritmo ágil; acento latinoamericano; sin tono de lectura ni de locutor")
+
+def voz_gemini(texto, destino):
+    r = requests.post("https://generativelanguage.googleapis.com/v1beta/interactions",
+        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=120, json={
+            "model": os.getenv("TTS_MODEL", "gemini-3.8-flash-tts"),
+            "input": [{"type": "user_input", "content": [{"type": "text", "text": texto,
+                       "annotations": [{"type": "speech_metadata", "style": ESTILO}]}]}],
+            "response_format": {"type": "audio"},
+            "generation_config": {"speech_config": [{"voice": os.getenv("GEMINI_VOICE", "Puck")}]}})
+    r.raise_for_status()
+    audio = [c["data"] for s in r.json()["steps"] if s.get("type") == "model_output"
+             for c in s.get("content", []) if c.get("type") == "audio"]
+    wav = destino.with_suffix(".wav")
+    wav.write_bytes(base64.b64decode(audio[-1]))
+    run(["ffmpeg", "-y", "-i", str(wav), "-b:a", "160k", str(destino)])
+
+def voces(escenas, d):
+    """Gemini TTS para todo el video; si falla, Edge-TTS para todo (no mezcla voces)."""
+    if os.getenv("GEMINI_API_KEY"):
+        try:
+            for i, e in enumerate(escenas):
+                voz_gemini(e["texto"], d / f"voz_{i}.mp3")
+            print("Voz: Gemini")
+            return
+        except Exception as ex:
+            print("Voz Gemini falló, uso Edge-TTS:", ex, getattr(getattr(ex, "response", None), "text", "")[:300])
+    for i, e in enumerate(escenas):
+        asyncio.run(edge_tts.Communicate(e["texto"], VOZ, rate="+10%", pitch="+5Hz").save(str(d / f"voz_{i}.mp3")))
+
 @app.get("/health")
 def health():
     return {"ok": True}
@@ -56,7 +87,7 @@ def assets(job: Assets):
         for i, e in enumerate(job.escenas[:8]):
             if e.get("plantilla", "foto") == "foto":
                 imagen(e["prompt_imagen"], d / f"escena_{i}.jpg")
-            asyncio.run(edge_tts.Communicate(e["texto"], VOZ).save(str(d / f"voz_{i}.mp3")))
+        voces(job.escenas[:8], d)
         (d / "escenas.json").write_text(json.dumps(job.escenas[:8], ensure_ascii=False))
     n = len(job.escenas[:8])
     return {"id": str(job.id), "url_audio": f"{BASE}/media/{job.id}/voz_0.mp3",
