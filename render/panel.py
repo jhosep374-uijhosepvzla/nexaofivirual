@@ -111,15 +111,19 @@ def pagina():
 
 HTML = """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Nexa · Oficina virtual</title><style>
-body{margin:0;padding:16px;background:#0a100d;color:#eef5ef;font:15px system-ui,sans-serif;max-width:1100px;margin:auto}
+body{margin:0;padding:16px;background:#0a100d;color:#eef5ef;font:15px system-ui,sans-serif;max-width:1500px;margin:auto}
+.col{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
+aside{position:sticky;top:8px;max-height:95vh;overflow-y:auto}
+.vivo{border-color:#ffc247;box-shadow:0 0 0 2px #ffc24766;animation:l 1.2s infinite alternate}@keyframes l{to{box-shadow:0 0 0 6px #ffc24722}}
+@media(max-width:850px){.col{grid-template-columns:1fr}aside{position:static;max-height:none}}
 h1{font-size:20px;color:#95fb0a}h2{font-size:16px;margin-top:24px}
 .g{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 .c{background:#141d18;border:1px solid #263229;border-radius:12px;padding:12px;overflow-wrap:anywhere;margin-bottom:8px}
 .ok{color:#95fb0a}.mal{color:#ff6b5e}.med{color:#ffc247}small{color:#9aab9f}
 .b{height:8px;background:#263229;border-radius:4px;margin:8px 0}.b i{display:block;height:8px;border-radius:4px;background:#95fb0a}
 button{background:#95fb0a;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer;margin-top:6px}a{color:#95fb0a}
-</style><h1>Nexa · Oficina virtual</h1><button onclick="cargar()">Actualizar</button> <small id="t"></small>
-<div id="av"></div><h2>Agentes</h2><div class="g" id="ag"></div><h2>Producción</h2><div id="pz"></div><h2>Eventos</h2><div id="ev"></div>
+</style><h1>Nexa · Oficina virtual</h1><small id="t"></small>
+<div id="av"></div><div class="col"><main><h2>Agentes</h2><div class="g" id="ag"></div><h2>Eventos</h2><div id="ev"></div></main><aside><h2>Producción</h2><div id="pz"></div></aside></div>
 <script>
 const $=i=>document.getElementById(i);
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -130,12 +134,14 @@ const EST={success:['ok','✔ Tarea completada'],error:['mal','✖ Error'],crash
 const est=s=>EST[s]||['med',h(s||'—')];
 async function accion(u,p){if(!confirm(p))return;const r=await fetch(u,{method:'POST',headers:{'X-Panel':'1'}});if(!r.ok)alert('No se pudo completar ('+r.status+')');cargar()}
 const fallo=v=>v?'<br><span class="mal">Nodo <b>'+h(v.nodo)+'</b>: '+h(v.msg)+'</span><br><span class="med">Qué hacer: '+h(v.consejo)+'</span>':'';
+const TURNO={pendiente:' 03 ',guion_listo:' 04 ',activos_listos:' 05 ',aprobado:' 07 '};
 async function cargar(){
  let d;try{const r=await fetch('/panel/datos');if(!r.ok)throw r.status;d=await r.json()}catch(e){$('t').textContent='Sin conexión con el panel: '+e;return}
- $('t').textContent='Actualizado '+new Date().toLocaleTimeString('es-VE');
+ $('t').textContent='● En vivo · '+new Date().toLocaleTimeString('es-VE');
  $('av').innerHTML=d.avisos.map(a=>'<div class="c mal">'+h(a)+'</div>').join('');
- $('ag').innerHTML=d.agentes.map(a=>{const manual=a.nombre.includes(' 00 ');const c=a.pub=='publicado'?'ok':a.pub=='sin publicar'?'mal':'med';
-  return '<div class="c"><b>'+h(a.nombre)+'</b><br>'+(manual?'<small>Manual, no se publica</small>':'<span class="'+c+'">● '+a.pub+'</span>')+
+ const vivos=d.piezas.filter(p=>p.estado=='en_proceso').map(p=>TURNO[p.etapa]);
+ $('ag').innerHTML=d.agentes.map(a=>{const vivo=vivos.some(n=>a.nombre.includes(n))||a.ultimo=='running';const manual=a.nombre.includes(' 00 ');const c=a.pub=='publicado'?'ok':a.pub=='sin publicar'?'mal':'med';
+  return '<div class="c'+(vivo?' vivo':'')+'"><b>'+h(a.nombre)+'</b><br>'+(vivo?'<b class="med">⚙ Trabajando ahora</b><br>':'')+(manual?'<small>Manual, no se publica</small>':'<span class="'+c+'">● '+a.pub+'</span>')+
   '<br><span class="'+est(a.ultimo)[0]+'">'+est(a.ultimo)[1]+'</span><br><small>'+f(a.hora)+'</small>'+
   (!manual&&a.pub!='publicado'?'<br><button onclick="accion(\\'/panel/publicar/'+h(a.id)+'\\',\\'¿Publicar la última versión?\\')">Publicar</button>':'')+'</div>'}).join('');
  $('pz').innerHTML=d.piezas.map(p=>{const e=p.estado,paso=PASO[e=='error'||e=='en_proceso'?p.etapa:e]||0;
@@ -145,5 +151,6 @@ async function cargar(){
  $('ev').innerHTML=d.eventos.slice(0,30).map(v=>'<div class="c"><span class="'+est(v.estado)[0]+'">'+est(v.estado)[1]+'</span> · <b>'+h(v.agente)+'</b> <small>'+f(v.hora)+'</small>'+
   fallo(v.consejo?v:null)+'</div>').join('')||'<small>Sin eventos</small>';
 }
-cargar();setInterval(cargar,15000);
+async function ciclo(){try{await cargar()}finally{setTimeout(ciclo,5000)}}
+ciclo();
 </script></html>"""
