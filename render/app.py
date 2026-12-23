@@ -5,6 +5,7 @@ import edge_tts, requests
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+import motion
 
 MEDIA = Path(os.getenv("MEDIA_DIR", "/data/media")); MEDIA.mkdir(parents=True, exist_ok=True)
 BASE = os.getenv("RENDER_EXTERNAL_URL", "http://localhost:10000").rstrip("/")
@@ -51,12 +52,13 @@ def assets(job: Assets):
     d = MEDIA / str(job.id); d.mkdir(exist_ok=True)
     with LOCK:
         for i, e in enumerate(job.escenas[:8]):
-            imagen(e["prompt_imagen"], d / f"escena_{i}.jpg")
+            if e.get("plantilla", "foto") == "foto":
+                imagen(e["prompt_imagen"], d / f"escena_{i}.jpg")
             asyncio.run(edge_tts.Communicate(e["texto"], VOZ).save(str(d / f"voz_{i}.mp3")))
         (d / "escenas.json").write_text(json.dumps(job.escenas[:8], ensure_ascii=False))
     n = len(job.escenas[:8])
     return {"id": str(job.id), "url_audio": f"{BASE}/media/{job.id}/voz_0.mp3",
-            "urls_imagenes": [f"{BASE}/media/{job.id}/escena_{i}.jpg" for i in range(n)]}
+            "urls_imagenes": [f"{BASE}/media/{job.id}/escena_{i}.jpg" for i in range(n) if (d / f"escena_{i}.jpg").exists()]}
 
 def marca(t):
     cs = round(t * 100)
@@ -160,18 +162,9 @@ def render(job: Job):
     with LOCK:
         total, lg = 0.0, logo()
         for i, e in enumerate(escenas):
-            dur = duracion(d / f"voz_{i}.mp3") + 0.25
+            dur = duracion(d / f"voz_{i}.mp3") + 0.15
             total += dur
-            subtitulos(e["texto"], dur, d / f"sub_{i}.ass", lg is None)
-            n = max(1, round(dur * 30))
-            fc = ("[0:v]scale=1296:2304:force_original_aspect_ratio=increase,crop=1296:2304,"
-                  f"{movimiento(i, n)},ass=sub_{i}.ass,fade=t=in:st=0:d=0.2:color=white[v]")
-            entradas = ["-loop", "1", "-framerate", "30", "-i", f"escena_{i}.jpg", "-i", f"voz_{i}.mp3"]
-            if lg:
-                entradas += ["-loop", "1", "-i", str(lg)]
-                fc = fc[:-3] + "[b];[2:v]scale=200:-1[l];[b][l]overlay=44:64[v]"
-            run(["ffmpeg", "-y", *entradas, "-filter_complex", fc, "-map", "[v]", "-map", "1:a",
-                 "-af", "apad", "-t", f"{dur:.3f}", *enc, f"seg_{i}.mp4"], cwd=d)
+            motion.render_escena(d, i, e, dur, lg, MARCA, enc)
         total += cierre(d, enc, lg)
         (d / "lista.txt").write_text("".join(f"file 'seg_{i}.mp4'\n" for i in range(len(escenas))) + "file 'seg_fin.mp4'\n")
         run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "lista.txt", "-c", "copy", "base.mp4"], cwd=d)
