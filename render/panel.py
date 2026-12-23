@@ -31,14 +31,32 @@ def detalle(eid):
     nodo = res.get("lastNodeExecuted") or (e.get("node") or {}).get("name", "?")
     return nodo, " · ".join(str(x) for x in (e.get("message"), e.get("description")) if x)[:300]
 
+CONSEJOS = [
+    (("unavailable", "503", "overloaded"), "Servicio externo saturado. Espera 15 minutos y pulsa Reintentar."),
+    (("429", "too many", "quota"), "Límite de uso alcanzado. Espera o revisa tu cuota o saldo."),
+    (("401", "403", "forbidden", "unauthorized", "api key"), "Clave o permiso incorrecto. Revisa la clave de ese servicio en Environment."),
+    (("402", "balance", "insufficient"), "Sin saldo. Recarga créditos del servicio."),
+    (("chat not found",), "Revisa TELEGRAM_ADMIN_CHAT_ID y pulsa Start en tu bot."),
+    (("bad gateway", "502", "timeout", "econn"), "nexa-render no respondió a tiempo. Revisa sus Logs en Render."),
+    (("syntax",), "Expresión mal pegada en el nodo. Vuelve a pegarla completa y publica."),
+    (("json", "escenas"), "La IA respondió con un formato inválido. Pulsa Reintentar."),
+]
+
+def consejo(msg):
+    m = msg.lower()
+    return next((c for claves, c in CONSEJOS if any(k in m for k in claves)),
+                "Copia este error y envíalo para revisarlo.")
+
 @router.get("/datos")
 def datos():
     out = {"agentes": [], "eventos": [], "piezas": [], "avisos": []}
     try:
         flujos = {w["id"]: w for w in n8n("/workflows", limit=100)["data"]
                   if w["name"].startswith("Nexa") and not w.get("isArchived")}
-        ejec = [e for e in n8n("/executions", limit=80)["data"] if e.get("workflowId") in flujos]
+        ejec = sorted((e for w in flujos for e in n8n("/executions", workflowId=w, limit=5)["data"]),
+                      key=lambda e: e.get("startedAt") or "", reverse=True)
         errores = 0
+        fallos = {}
         for e in ejec:
             nombre = flujos[e["workflowId"]]["name"]
             estado = e.get("status") or ("success" if e.get("finished") else "error")
@@ -48,6 +66,8 @@ def datos():
             if estado in ("error", "crashed") and errores < 6:
                 errores += 1
                 ev["nodo"], ev["msg"] = detalle(e["id"])
+                ev["consejo"] = consejo(ev["msg"])
+                fallos[e["id"]] = ev
             out["eventos"].append(ev)
         for w in sorted(flujos.values(), key=lambda w: w["name"]):
             if not w.get("active"):
@@ -58,7 +78,7 @@ def datos():
                 pub = "publicado"
             ult = next((e for e in ejec if e["workflowId"] == w["id"]), {})
             out["agentes"].append({"id": w["id"], "nombre": w["name"], "pub": pub,
-                                   "ultimo": ult.get("status"), "hora": ult.get("startedAt")})
+                                   "ultimo": ult.get("status"), "fallo": fallos.get(ult.get("id")), "hora": ult.get("startedAt")})
     except Exception as e:
         out["avisos"].append(f"No pude leer n8n: {e}")
     try:
@@ -109,6 +129,7 @@ const PASO={pendiente:10,guion_listo:30,activos_listos:55,editado:75,aprobado:90
 const EST={success:['ok','✔ Tarea completada'],error:['mal','✖ Error'],crashed:['mal','✖ Se detuvo'],running:['med','● En curso'],waiting:['med','● Esperando']};
 const est=s=>EST[s]||['med',h(s||'—')];
 async function accion(u,p){if(!confirm(p))return;const r=await fetch(u,{method:'POST',headers:{'X-Panel':'1'}});if(!r.ok)alert('No se pudo completar ('+r.status+')');cargar()}
+const fallo=v=>v?'<br><span class="mal">Nodo <b>'+h(v.nodo)+'</b>: '+h(v.msg)+'</span><br><span class="med">Qué hacer: '+h(v.consejo)+'</span>':'';
 async function cargar(){
  let d;try{const r=await fetch('/panel/datos');if(!r.ok)throw r.status;d=await r.json()}catch(e){$('t').textContent='Sin conexión con el panel: '+e;return}
  $('t').textContent='Actualizado '+new Date().toLocaleTimeString('es-VE');
@@ -122,7 +143,7 @@ async function cargar(){
   (p.error_msg?'<div class="mal">'+h(p.etapa)+': '+h(p.error_msg)+'</div>':'')+(p.url_video_final?'<a href="'+h(p.url_video_final)+'" target="_blank">Ver video</a> ':'')+
   (e=='error'?'<br><button onclick="accion(\\'/panel/reintentar/'+h(p.id)+'\\',\\'¿Reintentar? Si falló al publicar, revisa antes Instagram.\\')">Reintentar</button>':'')+'</div>'}).join('')||'<small>Sin piezas</small>';
  $('ev').innerHTML=d.eventos.slice(0,30).map(v=>'<div class="c"><span class="'+est(v.estado)[0]+'">'+est(v.estado)[1]+'</span> · <b>'+h(v.agente)+'</b> <small>'+f(v.hora)+'</small>'+
-  (v.msg||v.nodo?'<br>Nodo <b>'+h(v.nodo)+'</b>: '+h(v.msg):'')+'</div>').join('')||'<small>Sin eventos</small>';
+  fallo(v.consejo?v:null)+'</div>').join('')||'<small>Sin eventos</small>';
 }
 cargar();setInterval(cargar,15000);
 </script></html>"""
