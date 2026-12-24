@@ -158,7 +158,7 @@ const ETAPAS=['pendiente','guion_listo','activos_listos'],NUM=[' 03 ',' 04 ',' 0
 let foco=null,dur=BASE,desfase=0;
 const dt=s=>s==null?'—':s<60?Math.round(s)+' s':Math.floor(s/60)+' min '+Math.round(s%60)+' s';
 const reloj=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
-function elegir(p){const v=p.filter(x=>x.estado!='rechazado');return v.find(x=>x.estado=='en_proceso')||v.find(x=>ETAPAS.includes(x.estado)||x.estado=='aprobado')||v[0]}
+function elegir(p){const v=p.filter(x=>x.estado!='rechazado');return v.find(x=>x.estado=='en_proceso')||v.find(x=>ETAPAS.includes(x.estado)||x.estado=='aprobado')||p[0]}
 const turno=t=>Math.ceil((t+1)/600)*600; // el Coordinador pasa cada 10 minutos
 function cuenta(){
  const c=$('cr'),n=$('cd');c.textContent='';n.textContent='';if(!foco)return;
