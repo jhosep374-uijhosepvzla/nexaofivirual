@@ -216,7 +216,7 @@ def render(job: Job):
         m = musica()
         if m:
             run(["ffmpeg", "-y", "-i", "base.mp4", "-stream_loop", "-1", "-i", str(m), "-filter_complex",
-                 "[1:a]volume=0.12[m];[0:a][m]amix=inputs=2:duration=first:normalize=0[a]",
+                 f"[1:a]volume={float(os.getenv('MUSICA_VOLUMEN', '0.18'))}[m];[0:a][m]amix=inputs=2:duration=first:normalize=0[a]",
                  "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", "final.mp4"], cwd=d)
         else:
             run(["ffmpeg", "-y", "-i", "base.mp4", "-c", "copy", "-movflags", "+faststart", "final.mp4"], cwd=d)

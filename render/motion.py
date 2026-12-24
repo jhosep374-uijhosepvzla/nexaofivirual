@@ -76,10 +76,21 @@ def telefono():
     d.text((60, 125), "Clientes", font=fuente(40), fill=BLANCO, anchor="lm")
     return im
 
+CONECTORES = set("a al con de del el en es la las lo los o para pero por que se si sin su tu tus un una y".split())
+
 def grupos(frase):
-    p, g = frase.split(), []
-    for i in range(0, len(p), 3):
-        g.append(p[i:i+3])
+    """Grupos de unas 3 palabras que nunca terminan en un conector."""
+    g, actual = [], []
+    for w in frase.split():
+        actual.append(w)
+        if len(actual) >= 3 and w.lower().strip("¿?¡!.,;:") not in CONECTORES:
+            g.append(actual)
+            actual = []
+    if actual:
+        if g and actual[-1].lower().strip("¿?¡!.,;:") in CONECTORES:
+            g[-1] += actual
+        else:
+            g.append(actual)
     return g
 
 def subtitulo(lienzo, frase, t, dur, claro):
